@@ -1,0 +1,32 @@
+{
+  "name": "pearpin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Share your location with friends, phone to phone. No server, no account. Built on Pear (HyperDHT + Bare Kit).",
+  "type": "module",
+  "scripts": {
+    "test": "brittle-node test/*.test.js",
+    "fake-friend": "node test/fake-friend.js",
+    "android:fetch-bare-kit": "scripts/fetch-bare-kit.sh",
+    "android:build": "cd android && ./gradlew assembleRelease",
+    "android:install": "cd android && ./gradlew installDebug"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "b4a": "^1.9.0",
+    "hypercore-crypto": "^3.7.0",
+    "hyperdht": "^6.34.1",
+    "z32": "^1.1.0"
+  },
+  "devDependencies": {
+    "bare-fs": "^4.8.4",
+    "bare-link": "^4.0.1",
+    "bare-pack": "^3.0.2",
+    "bare-path": "^3.1.2",
+    "brittle": "^4.5.0",
+    "qrcode-terminal": "^0.12.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

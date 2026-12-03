@@ -1,0 +1,98 @@
+# pearpin
+
+Share your location with friends, straight from phone to phone. No server, no account.
+
+pearpin is a small location sharing app for Android. Two phones become friends by scanning each other's QR code, then each sees the other on a map. Nothing goes through a server: it runs on the [Pear](https://pears.com/) peer-to-peer stack. HyperDHT finds the other phone and opens an end-to-end encrypted Noise connection, and Bare Kit runs the same JavaScript inside the app that the tests run in Node.
+
+It is built the same way as [pearbell](https://github.com/knownasilya/pearbell): a shared JS core in a Bare worklet, a Kotlin foreground service that talks to it over newline-delimited JSON, and a Jetpack Compose UI.
+
+## Using it
+
+1. **Name your phone.** Friends see this name. You can change it later from the ⋮ menu.
+2. **Add a friend.** Both of you open **Add a friend**. One scans the other's code (or pastes it). Either direction works, and each code is good for one friend.
+3. **See each other.** Friends show on an OpenStreetMap map, with their distance, how fresh the fix is and their battery. Tap a friend to:
+   - **Update** — ask their phone for a fresh fix right now.
+   - **Directions** — open the spot in your maps app.
+   - **Share my location** — hide from just this friend. They forget your last location at once.
+   - **Remove** — on both phones. To share again, add each other again.
+
+**Pause** (top of the map, or on the notification) hides you from everyone at once and keeps your per-friend choices for when you resume. While nobody can see you, the phone stops tracking itself.
+
+## How it works
+
+```
+ phone A                                                   phone B
+ ───────                                                   ───────
+ Compose UI ─┐                                       ┌─ Compose UI
+ Tracker ────┤ Hub ⇄ PinService ⇄ IPC ⇄ worklet ◀─HyperDHT (Noise)─▶ worklet ⇄ IPC ⇄ PinService ⇄ Hub
+             └ (LocationManager)        shared/pearpin.js              shared/pearpin.js
+```
+
+- **Every phone listens and one side dials.** Each phone runs a HyperDHT server on its own key and only lets in its friends' keys. Between two friends, the phone with the lower key dials and redials (1 s back-off, up to 30 s, and at once on a network change); the other waits. So there is one connection per pair and no duplicates to sort out.
+- **Invites** are the inviter's public key plus a random one-time token. While the Add a friend screen is open, the inviter's firewall lets one stranger in to show the token; after that, each side only accepts the other's key.
+- **Location** comes from Android's own `LocationManager`, with the fused provider on Android 12+ and GPS/network before that. No Google Play services. It updates about once a minute in the background and every few seconds while the map is open. A fix goes to every connected friend you share with, and the latest one goes out again when a friend reconnects. Friends' last fixes are kept on the phone, so the map isn't empty while they are offline.
+- **The foreground service** keeps the worklet and the connections alive. Its notification always says who can see you, with a Pause button.
+
+The wire protocol is documented at the top of [shared/protocol.js](shared/protocol.js).
+
+## Install
+
+It needs Android 10 or later. Download the `pearpin-apk` artifact from the newest green run under Actions (or a release's `pearpin-vX.Y.Z.apk`), open it on the phone and allow installs from that source. With USB debugging on, `adb install pearpin-*.apk` also works.
+
+On first start, allow location (and notifications). Two optional settings make sharing more reliable:
+
+- **Allow all the time** (location): sharing starts again on its own after the phone restarts.
+- **Battery: unrestricted**: Android won't stop pearpin in the background.
+
+The app shows a card for each one it is missing.
+
+## Develop
+
+You need Node 20 or later.
+
+```bash
+npm install
+npm test             # the shared core on a local HyperDHT testnet
+```
+
+**Try it with one phone.** `fake-friend` is a pretend friend in the terminal that walks in circles:
+
+```bash
+npm run fake-friend                               # shows an invite QR; scan it in the app
+npm run fake-friend -- pearpin1:…                 # or pair with the app's code
+npm run fake-friend -- --at 40.7128,-74.0060 --name "Test friend"
+```
+
+### Build the APK
+
+```bash
+npm run android:fetch-bare-kit   # once; downloads the Bare Kit prebuild (~400 MB zip, needs gh)
+npm run android:build            # android/app/build/outputs/apk/release/app-release.apk
+```
+
+Building needs JDK 17 or later and the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `android/local.properties`). With the phone plugged in, `npm run android:install` installs a debug build.
+
+[.github/workflows/android.yml](.github/workflows/android.yml) runs the tests and builds the APK on every push and pull request; a `v*` tag publishes a release with the APK. Signing works as in pearbell, with the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets. Without them, each build gets a throwaway key.
+
+## Limits
+
+- **Both phones need to reach each other.** HyperDHT punches through most NATs, but two phones that are both behind strict (randomizing) carrier NATs may not connect. Wi-Fi on either side usually fixes it. A relay would solve this for good, but there isn't one yet.
+- **Updates only flow while both phones are online.** There is no server to hold them, so a friend who is offline sees your newest location when they come back, not your path in between.
+- **Map tiles** come from openstreetmap.org (osmdroid caches them). That is the one thing the app fetches from a server, and it never sends your location there, only the map tiles around where you are looking.
+
+## Layout
+
+```
+shared/          JS core, runs in Bare (app) and Node (tests)
+  pearpin.js       friends, invites, links, location fan-out
+  protocol.js      wire frames, invite codes, fix validation
+  lines.js         newline-delimited JSON over any stream
+android/app/src/main/
+  js/app.js        worklet entry: IPC commands ⇄ Pearpin
+  java/dev/pearpin/
+    PinService.kt  foreground service: worklet, IPC, tracking, notification
+    Hub.kt         app-wide state flows + commands to the worklet
+    Tracker.kt     LocationManager wrapper (live / background / one-shot)
+    ui/            Compose: map (osmdroid), friends list, add friend, onboarding
+test/              brittle tests + fake-friend.js
+```
