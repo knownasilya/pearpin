@@ -69,6 +69,16 @@ npm run fake-friend -- pearpin1:…                 # or pair with the app's cod
 npm run fake-friend -- --at 40.7128,-74.0060 --name "Test friend"
 ```
 
+### Screenshots
+
+With an emulator running (an Android 14 Pixel image works) and an APK built:
+
+```bash
+npm run screenshots
+```
+
+It reinstalls pearpin, pairs it with two fake friends (Ana and Ben), pings back and forth, and saves every screen to `screenshots/`, including the quiet notification shade and a ping notification.
+
 ### Build the APK
 
 ```bash
@@ -78,7 +88,7 @@ npm run android:build            # android/app/build/outputs/apk/release/app-rel
 
 Building needs JDK 17 or later and the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `android/local.properties`). With the phone plugged in, `npm run android:install` installs a debug build.
 
-[.github/workflows/android.yml](.github/workflows/android.yml) runs the tests, builds the APK and takes emulator screenshots on every push and pull request; a `v*` tag publishes a release with the APK.
+[.github/workflows/android.yml](.github/workflows/android.yml) runs the tests and builds the APK on every push and pull request; a `v*` tag publishes a release with the APK.
 
 Releases use [release-plan](https://github.com/release-plan/release-plan), as in pearbell. Give each pull request one label: `breaking`, `enhancement`, `bug`, `documentation` or `internal`. After a merge to main, a "Prepare Release" pull request shows the next version and its changelog; merging it tags the release and builds the APK for it. See [RELEASE.md](RELEASE.md). Signing works as in pearbell, with the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets. Without them, each build gets a throwaway key.
 

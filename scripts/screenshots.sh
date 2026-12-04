@@ -1,10 +1,19 @@
 #!/bin/sh
-# Installs the APK on a running emulator, pairs it with two fake friends
-# (test/fake-friend.js on this machine, over the public HyperDHT), and saves
-# screenshots to screenshots/. Used by the screenshots job in CI.
-#   scripts/screenshots.sh path/to/app.apk
+# Takes the app's screenshots on your machine: installs the APK on a running
+# emulator (or a phone, over adb), pairs it with two fake friends
+# (test/fake-friend.js, over the public HyperDHT), drives the UI with
+# uiautomator, and saves the screens to screenshots/.
+#
+#   npm run screenshots                       uses the release APK from android:build
+#   npm run screenshots -- path/to/app.apk
+#
+# Needs adb and python3, and an emulator that is booted (an Android 14
+# Pixel image works). It reinstalls pearpin, so use an emulator rather than
+# your own phone.
 set -eu
-APK="$1"
+APK="${1:-android/app/build/outputs/apk/release/app-release.apk}"
+[ -f "$APK" ] || { echo "No APK at $APK: run npm run android:build first, or pass one" >&2; exit 1; }
+adb get-state > /dev/null 2>&1 || { echo "No device: start an emulator first" >&2; exit 1; }
 OUT=screenshots
 UI="python3 scripts/ui.py"
 mkdir -p "$OUT"

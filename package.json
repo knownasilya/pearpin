@@ -8,7 +8,8 @@
     "fake-friend": "node test/fake-friend.js",
     "android:fetch-bare-kit": "scripts/fetch-bare-kit.sh",
     "android:build": "cd android && ./gradlew assembleRelease",
-    "android:install": "cd android && ./gradlew installDebug"
+    "android:install": "cd android && ./gradlew installDebug",
+    "screenshots": "scripts/screenshots.sh"
   },
   "license": "Apache-2.0",
   "dependencies": {
