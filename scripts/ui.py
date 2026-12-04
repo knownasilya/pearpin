@@ -12,7 +12,9 @@ import xml.etree.ElementTree as ET
 
 
 def dump():
-    subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml"], capture_output=True)
+    r = subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml"], capture_output=True, text=True)
+    if "ERROR" in r.stdout + r.stderr:
+        print("ui.py:", (r.stdout + r.stderr).strip(), file=sys.stderr)
     out = subprocess.run(["adb", "exec-out", "cat", "/sdcard/ui.xml"], capture_output=True).stdout
     try:
         return ET.fromstring(out)

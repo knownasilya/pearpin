@@ -9,7 +9,22 @@ OUT=screenshots
 UI="python3 scripts/ui.py"
 mkdir -p "$OUT"
 # The emulator is gone after this script, so keep its log now.
-trap 'adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true' EXIT
+# Artifacts are not always reachable, so a failed run prints what matters.
+finish() {
+  code=$?
+  adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
+  if [ "$code" != 0 ]; then
+    echo "::group::logcat (app)"
+    grep -E "AndroidRuntime|FATAL|pearpin|bare|Worklet|osmdroid" "$OUT/logcat.txt" | tail -150
+    echo "::endgroup::"
+    echo "::group::screen"
+    adb shell uiautomator dump /sdcard/ui.xml; adb exec-out cat /sdcard/ui.xml | head -c 6000; echo
+    adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
+    echo "::endgroup::"
+    for f in .ci-friends/*/log; do echo "== $f"; tail -20 "$f"; done
+  fi
+}
+trap finish EXIT
 
 shot() {
   sleep "${2:-2}"
