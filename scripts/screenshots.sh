@@ -1,0 +1,91 @@
+#!/bin/sh
+# Installs the APK on a running emulator, pairs it with two fake friends
+# (test/fake-friend.js on this machine, over the public HyperDHT), and saves
+# screenshots to screenshots/. Used by the screenshots job in CI.
+#   scripts/screenshots.sh path/to/app.apk
+set -eu
+APK="$1"
+OUT=screenshots
+UI="python3 scripts/ui.py"
+mkdir -p "$OUT"
+# The emulator is gone after this script, so keep its log now.
+trap 'adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true' EXIT
+
+shot() {
+  sleep "${2:-2}"
+  adb exec-out screencap -p > "$OUT/$1.png"
+  echo "saved $OUT/$1.png"
+}
+
+adb install -r "$APK"
+for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION POST_NOTIFICATIONS; do
+  adb shell pm grant dev.pearpin android.permission.$p || true
+done
+adb shell dumpsys deviceidle whitelist +dev.pearpin || true
+adb emu geo fix 13.4050 52.5200
+
+# A fake friend whose key is as high as it gets, so the emulator (behind the
+# emulator's NAT) is always the side that dials.
+start_friend() {
+  dir=".ci-friends/$1"
+  mkdir -p "$dir"
+  node -e '
+    const DHT = require("hyperdht"); const crypto = require("crypto")
+    for (;;) {
+      const seed = crypto.randomBytes(32)
+      if (DHT.keyPair(seed).publicKey[0] === 0xff) {
+        require("fs").writeFileSync(process.argv[1], JSON.stringify({ seed: seed.toString("hex") }))
+        break
+      }
+    }' "$dir/state.json"
+  node test/fake-friend.js --dir "$dir" --name "$1" --at "$2" > "$dir/log" 2>&1 &
+  for _ in $(seq 60); do
+    code=$(sed -n 's/^INVITE //p' "$dir/log")
+    [ -n "$code" ] && break
+    sleep 1
+  done
+  echo "$code"
+}
+
+add_friend() {
+  $UI tap "~Add a friend" 30
+  $UI wait "Paste their code instead" 30
+  if [ -n "${3:-}" ]; then shot "$3" 4; fi
+  $UI tap "Paste their code instead"
+  $UI tap-class android.widget.EditText
+  adb shell input text "$1"
+  adb shell input keyevent 111 # escape: hide the keyboard
+  $UI tap "Add"
+  if $UI wait "Show the map" 120; then
+    if [ -n "$2" ]; then shot "$2" 1; fi
+    $UI tap "Show the map"
+  else
+    shot "failed-pairing" 0
+    adb shell input keyevent 4
+  fi
+}
+
+ANA=$(start_friend Ana 52.5262,13.4170)
+BEN=$(start_friend Ben 52.5140,13.3890)
+echo "Ana: $ANA"
+echo "Ben: $BEN"
+
+adb shell am start -n dev.pearpin/.MainActivity
+$UI wait "Continue" 60
+shot 01-onboarding
+$UI tap "Continue"
+
+$UI wait "No friends yet" 60
+shot 02-no-friends 8
+
+add_friend "$ANA" 04-paired 03-add-friend
+add_friend "$BEN" ""
+
+# Wait for both locations, then for the map tiles.
+$UI wait "~battery" 120 || true
+shot 05-map 15
+$UI tap "Ben"
+shot 06-friend 3
+
+adb shell cmd uimode night yes
+shot 07-map-dark 8

@@ -2,6 +2,7 @@
 //
 //   npm run fake-friend                  show an invite; scan it in the app
 //   npm run fake-friend -- pearpin1:...  pair with the app's invite instead
+//   --at lat,lon   where to walk   --name NAME   --dir DIR   where to keep state
 //
 // Once paired it walks a small circle around --at (default: Berlin), sending a
 // fix every few seconds, and prints where the phone is. State lives in
@@ -19,9 +20,9 @@ const flag = (name, fallback) => {
 }
 const [lat0, lon0] = flag('--at', '52.5200,13.4050').split(',').map(Number)
 const name = flag('--name', 'Fake friend')
+const dir = path.resolve(flag('--dir', '.fake-friend'))
 const code = args[0]
 
-const dir = path.resolve('.fake-friend')
 fs.mkdirSync(dir, { recursive: true })
 const file = path.join(dir, 'state.json')
 let state = {}
@@ -44,7 +45,7 @@ if (code) {
 } else if (!pin.state.friends.length) {
   const invite = pin.invite()
   qrcode.generate(invite, { small: true })
-  console.log(`Scan this in pearpin (Add a friend > Scan), or paste:\n\n  ${invite}\n`)
+  console.log(`Scan this in pearpin (Add a friend > Scan), or paste:\n\nINVITE ${invite}\n`)
 } else {
   console.log(`Friends: ${pin.state.friends.map((f) => f.name).join(', ')}`)
 }

@@ -9,3 +9,5 @@ android/app/src/main/assets/app.bundle
 *.apk
 .DS_Store
 .fake-friend/
+.ci-friends/
+screenshots/
