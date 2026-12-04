@@ -40,7 +40,8 @@ for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION 
   adb shell pm grant dev.pearpin android.permission.$p || true
 done
 adb shell dumpsys deviceidle whitelist +dev.pearpin || true
-adb emu geo fix 13.4050 52.5200
+# The emulator console is sometimes slow to come up; the fix is a nicety.
+for _ in 1 2 3 4 5; do adb emu geo fix 13.4050 52.5200 && break; sleep 3; done || true
 
 # A fake friend whose key is as high as it gets, so the emulator (behind the
 # emulator's NAT) is always the side that dials.
