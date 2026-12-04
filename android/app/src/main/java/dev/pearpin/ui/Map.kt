@@ -74,10 +74,7 @@ fun FriendsMap(
       }
     }
     lifecycle.addObserver(observer)
-    onDispose {
-      lifecycle.removeObserver(observer)
-      view?.onDetach()
-    }
+    onDispose { lifecycle.removeObserver(observer) }
   }
 
   AndroidView(
@@ -95,7 +92,14 @@ fun FriendsMap(
         map = this
       }
     },
+    // Detach only when Compose is done with the view; a detached MapView has
+    // no repository, and overlays made after that crash.
+    onRelease = { view ->
+      if (map === view) map = null
+      view.onDetach()
+    },
     update = { view ->
+      if (view.repository == null) return@AndroidView
       view.overlays.clear()
 
       if (me != null) {
