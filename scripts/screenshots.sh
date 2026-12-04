@@ -32,6 +32,9 @@ shot() {
   echo "saved $OUT/$1.png"
 }
 
+# Let a cold-booted emulator settle before driving it.
+sleep 20
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
 adb install -r "$APK"
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION POST_NOTIFICATIONS; do
   adb shell pm grant dev.pearpin android.permission.$p || true

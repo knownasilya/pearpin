@@ -39,7 +39,15 @@ def find(want, by_class, timeout):
     while time.time() < end:
         root = dump()
         if root is not None:
-            for node in root.iter("node"):
+            # A slow emulator shows "X isn't responding" dialogs over the app.
+            nodes = list(root.iter("node"))
+            if any("isn't responding" in (n.get("text") or "") for n in nodes):
+                for n in nodes:
+                    if n.get("text") == "Wait":
+                        tap(n)
+                time.sleep(1)
+                continue
+            for node in nodes:
                 if matches(node, want, by_class):
                     return node
         time.sleep(1)
