@@ -91,7 +91,7 @@ fun FriendsMap(
         minZoomLevel = 3.0
         controller.setZoom(4.0)
         controller.setCenter(GeoPoint(48.0, 10.0))
-        if (dark) overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERTED_COLORS)
+        if (dark) overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERT_COLORS)
         map = this
       }
     },
