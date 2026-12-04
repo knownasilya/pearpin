@@ -1,22 +1,15 @@
 package dev.pearpin
 
 import android.content.Context
-import android.os.Build
-import android.provider.Settings
 
-// The name friends see for this phone. Defaults to the device name
-// set in Android's settings ("Ilya's Pixel"), then the model ("Pixel 8").
+// Your name, as friends see it. Asked for at first start; never the phone's
+// device name ("sdk_gphone64_x86_64", "Pixel 8"), which says nothing about who
+// is on the map.
 object PhoneName {
   private const val PREFS = "phone"
 
   fun get(context: Context): String =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("name", null)
-      ?.takeIf { it.isNotBlank() } ?: default(context)
-
-  fun default(context: Context): String =
-    Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
-      ?: Build.MODEL?.takeIf { it.isNotBlank() }
-      ?: "Android phone"
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("name", null)?.trim().orEmpty()
 
   fun set(context: Context, name: String) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("name", clean(name)).apply()

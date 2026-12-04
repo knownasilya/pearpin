@@ -36,7 +36,12 @@ data class Friend(
   val location: Fix?,
   val seenAt: Long?,
   val connected: Boolean,
+  // A ping to them that has not reached their phone yet.
+  val pinging: Boolean = false,
 )
+
+// A short message over the map: "Ana pinged you", "Ben got your ping".
+data class Notice(val text: String, val friend: String? = null, val at: Long = System.currentTimeMillis())
 
 sealed interface Pairing {
   data object Idle : Pairing
@@ -59,6 +64,9 @@ object Hub {
   val visible = MutableStateFlow(false)
   // Bumped when location permission may have changed, so the service rechecks.
   val permissions = MutableStateFlow(0)
+  val notice = MutableStateFlow<Notice?>(null)
+  // A friend to show on the map, set when a ping notification is tapped.
+  val focus = MutableStateFlow<String?>(null)
 
   private val main = Handler(Looper.getMainLooper())
   private val queue = ArrayDeque<JSONObject>()
@@ -121,6 +129,11 @@ object Hub {
 
   fun locate(publicKey: String) = command("locate", "publicKey" to publicKey)
 
+  fun ping(publicKey: String) {
+    friends.value = friends.value.map { if (it.publicKey == publicKey) it.copy(pinging = true) else it }
+    command("ping", "publicKey" to publicKey)
+  }
+
   fun unpair(publicKey: String) = command("unpair", "publicKey" to publicKey)
 
   // Whether the phone needs to track itself at all.
@@ -144,6 +157,7 @@ object Hub {
     location = o.optJSONObject("location")?.let(::parseFix),
     seenAt = if (o.isNull("seenAt") || !o.has("seenAt")) null else o.optLong("seenAt"),
     connected = o.optBoolean("connected"),
+    pinging = o.optBoolean("pinging"),
   )
 
   fun parseFix(o: JSONObject) = Fix(

@@ -1,0 +1,50 @@
+# For every push to main with .release-plan.json modified (that is, the
+# "Prepare Release" PR from plan-release.yml was merged): tags the version,
+# makes the GitHub release with release-plan's notes, then starts the Android
+# build for the tag, which attaches the APK. The app's updater finds it there.
+# pearpin is not an npm package, so nothing is published to npm.
+
+name: Publish Stable
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - '.release-plan.json'
+
+concurrency:
+  group: publish-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Tag and release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make the release
+        run: |
+          version="v$(node -p 'require("./package.json").version')"
+          node -p 'require("./.release-plan.json").description' > notes.md
+          if gh release view "$version" > /dev/null 2>&1; then
+            echo "$version is already released"
+          else
+            gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file notes.md
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # A tag made with GITHUB_TOKEN does not start other workflows on its own.
+      - name: Build the Android release
+        run: gh workflow run android.yml --ref "$VERSION"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

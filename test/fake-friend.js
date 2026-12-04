@@ -3,6 +3,7 @@
 //   npm run fake-friend                  show an invite; scan it in the app
 //   npm run fake-friend -- pearpin1:...  pair with the app's invite instead
 //   --at lat,lon   where to walk   --name NAME   --dir DIR   where to keep state
+//   --ping-back S  answer a ping with a ping after S seconds
 //
 // Once paired it walks a small circle around --at (default: Berlin), sending a
 // fix every few seconds, and prints where the phone is. State lives in
@@ -20,6 +21,8 @@ const flag = (name, fallback) => {
 }
 const [lat0, lon0] = flag('--at', '52.5200,13.4050').split(',').map(Number)
 const name = flag('--name', 'Fake friend')
+// When pinged, ping back after this many seconds (off when not given).
+const pingBack = Number(flag('--ping-back', '-1'))
 const dir = path.resolve(flag('--dir', '.fake-friend'))
 const code = args[0]
 
@@ -66,6 +69,11 @@ setInterval(() => {
 function onevent (e) {
   if (e.type === 'paired') console.log(`Paired with ${e.friend.name}`)
   if (e.type === 'locate') console.log(`${e.name} asked where we are`)
+  if (e.type === 'pinged') console.log(`${e.name} got our ping`)
+  if (e.type === 'ping') {
+    console.log(`${e.name} pinged us`)
+    if (pingBack >= 0) setTimeout(() => pin.ping(e.publicKey), pingBack * 1000)
+  }
   if (e.type === 'removed') console.log(`${e.name} removed us`)
   if (e.type !== 'state') return
   for (const f of e.friends) {

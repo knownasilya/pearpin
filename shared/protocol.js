@@ -20,6 +20,9 @@
 //   { type: 'loc', lat, lon, acc, at, alt?, speed?, bearing?, battery? }
 //                                      where it is. at: when the fix was taken
 //   { type: 'locate' }                 "where are you now?": asks for a fresh fix
+//   { type: 'ping', id, at }           "hey, look at me": a nudge for a notification.
+//                                      Kept and resent until acked, for an hour
+//   { type: 'ack', id }                got that ping
 //   { type: 'unpaired' }               it removed you; remove it too
 import b4a from 'b4a'
 import z32 from 'z32'

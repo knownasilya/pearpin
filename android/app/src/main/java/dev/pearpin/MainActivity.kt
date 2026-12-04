@@ -42,6 +42,23 @@ import dev.pearpin.ui.PearpinTheme
 import dev.pearpin.ui.ProvideNow
 
 class MainActivity : ComponentActivity() {
+  companion object {
+    const val EXTRA_FOCUS = "focus"
+  }
+
+  // From a ping notification: show that friend.
+  private fun handleFocus(intent: Intent?) {
+    intent?.getStringExtra(EXTRA_FOCUS)?.let {
+      Hub.focus.value = it
+      Notifier.cancelPing(this, it)
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    handleFocus(intent)
+  }
+
   override fun onStart() {
     super.onStart()
     Hub.visible.value = true
@@ -56,6 +73,7 @@ class MainActivity : ComponentActivity() {
   override fun onResume() {
     super.onResume()
     Hub.permissions.value++
+    Updater.check(this)
   }
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -67,6 +85,7 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     PinService.start(this)
+    handleFocus(intent)
 
     setContent {
       PearpinTheme {

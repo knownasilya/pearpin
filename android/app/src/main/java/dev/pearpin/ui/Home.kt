@@ -90,6 +90,16 @@ fun HomeScreen(
     }
   }
 
+  // Opened from a ping notification: show that friend.
+  val focusKey by Hub.focus.collectAsStateWithLifecycle()
+  LaunchedEffect(focusKey) {
+    val key = focusKey ?: return@LaunchedEffect
+    selected = key
+    friends.find { it.publicKey == key }?.location?.let { look(listOf(it), 16.0) }
+    framed = true
+    Hub.focus.value = null
+  }
+
   // Permissions can change in the system settings while we are away; the
   // activity bumps Hub.permissions when it comes back.
   Hub.permissions.collectAsStateWithLifecycle().value
@@ -109,7 +119,14 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
       )
 
-      TopBar(paused, friends, Modifier.align(Alignment.TopCenter))
+      Column(Modifier.align(Alignment.TopCenter)) {
+        TopBar(paused, friends, Modifier)
+        UpdateBanner()
+        NoticeBanner(onShow = { key ->
+          selected = key
+          friends.find { it.publicKey == key }?.location?.let { look(listOf(it), 16.0) }
+        })
+      }
 
       Text(
         "© OpenStreetMap contributors",
@@ -204,6 +221,7 @@ private fun TopBar(paused: Boolean, friends: List<Friend>, modifier: Modifier) {
   val context = LocalContext.current
   var menu by remember { mutableStateOf(false) }
   var renaming by remember { mutableStateOf(false) }
+  var updates by remember { mutableStateOf(false) }
   val with = friends.count { it.sharing }
 
   Row(
@@ -248,7 +266,8 @@ private fun TopBar(paused: Boolean, friends: List<Friend>, modifier: Modifier) {
           Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More")
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-          DropdownMenuItem(text = { Text("Rename this phone") }, onClick = { menu = false; renaming = true })
+          DropdownMenuItem(text = { Text("Change your name") }, onClick = { menu = false; renaming = true })
+          DropdownMenuItem(text = { Text("Updates") }, onClick = { menu = false; updates = true })
           if (Battery.bannerHidden(context) && !Battery.exempt(context)) {
             DropdownMenuItem(text = { Text("Battery settings") }, onClick = {
               menu = false
@@ -261,6 +280,14 @@ private fun TopBar(paused: Boolean, friends: List<Friend>, modifier: Modifier) {
   }
 
   if (renaming) RenameDialog(onDismiss = { renaming = false })
+  if (updates) {
+    AlertDialog(
+      onDismissRequest = { updates = false },
+      title = { Text("Updates") },
+      text = { UpdateSettings() },
+      confirmButton = { TextButton(onClick = { updates = false }) { Text("Done") } },
+    )
+  }
 }
 
 @Composable
@@ -269,12 +296,13 @@ private fun RenameDialog(onDismiss: () -> Unit) {
   var name by remember { mutableStateOf(PhoneName.get(context)) }
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Name this phone") },
+    title = { Text("Your name") },
     text = {
       OutlinedTextField(
         value = name,
         onValueChange = { name = it.take(64) },
         singleLine = true,
+        placeholder = { Text("Your name") },
         supportingText = { Text("Your friends see this name.") },
       )
     },
@@ -345,13 +373,19 @@ private fun FriendRow(friend: Friend, me: Fix?, now: Long, open: Boolean, onClic
     AnimatedVisibility(open) {
       Column(Modifier.padding(top = 10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          FilledTonalButton(onClick = { Hub.locate(friend.publicKey) }, enabled = friend.connected && friend.theirSharing) {
+          val tight = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
+          FilledTonalButton(onClick = { Hub.ping(friend.publicKey) }, contentPadding = tight) {
+            Icon(painterResource(R.drawable.ic_ping), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (friend.pinging) "Pinging…" else "Ping")
+          }
+          OutlinedButton(onClick = { Hub.locate(friend.publicKey) }, enabled = friend.connected && friend.theirSharing, contentPadding = tight) {
             Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Update")
+            Text("Refresh")
           }
           if (fix != null) {
-            OutlinedButton(onClick = { openInMaps(context, fix, friend.name) }) {
+            OutlinedButton(onClick = { openInMaps(context, fix, friend.name) }, contentPadding = tight) {
               Icon(painterResource(R.drawable.ic_directions), contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(6.dp))
               Text("Directions")
@@ -435,6 +469,40 @@ private fun Empty(onAddFriend: () -> Unit) {
       Icon(painterResource(R.drawable.ic_person_add), contentDescription = null, modifier = Modifier.size(20.dp))
       Spacer(Modifier.width(10.dp))
       Text("Add a friend", style = MaterialTheme.typography.titleMedium)
+    }
+  }
+}
+
+// "Ana pinged you" over the map while the app is open, instead of a
+// notification. Tap to show her; it goes away on its own.
+@Composable
+private fun NoticeBanner(onShow: (String) -> Unit) {
+  val notice by Hub.notice.collectAsStateWithLifecycle()
+  LaunchedEffect(notice) {
+    if (notice != null) {
+      kotlinx.coroutines.delay(5_000)
+      Hub.notice.value = null
+    }
+  }
+  AnimatedVisibility(notice != null) {
+    val n = notice ?: return@AnimatedVisibility
+    Surface(
+      shape = MaterialTheme.shapes.medium,
+      color = MaterialTheme.colorScheme.primaryContainer,
+      shadowElevation = 3.dp,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp)
+        .clickable {
+          n.friend?.let(onShow)
+          Hub.notice.value = null
+        },
+    ) {
+      Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_ping), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(n.text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+      }
     }
   }
 }

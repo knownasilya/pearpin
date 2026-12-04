@@ -252,6 +252,65 @@ test('friends reconnect after a dropped connection', async (t) => {
   t.pass('reconnected')
 })
 
+test('a ping reaches the friend once and is acked', async (t) => {
+  const { a, b } = await friends(t)
+
+  const id = a.pin.ping(b.pin.key)
+  t.ok(id)
+  t.ok(a.pin.snapshot().friends[0].pinging, 'pending until acked')
+
+  await waitFor(() => b.events.some((e) => e.type === 'ping'))
+  const ping = b.events.find((e) => e.type === 'ping')
+  t.is(ping.publicKey, a.pin.key)
+  t.is(ping.name, 'Ana')
+
+  await waitFor(() => a.events.some((e) => e.type === 'pinged' && e.id === id))
+  t.is(a.pin.state.outbox.length, 0)
+  t.absent(a.pin.snapshot().friends[0].pinging)
+
+  // A resend of the same id (lost ack) does not notify again.
+  a.pin.links.get(b.pin.key).send({ type: 'ping', id, at: Date.now() })
+  await sleep(300)
+  t.is(b.events.filter((e) => e.type === 'ping').length, 1)
+})
+
+test('pings in a burst make one notification', async (t) => {
+  const { a, b } = await friends(t)
+
+  a.pin.ping(b.pin.key)
+  a.pin.ping(b.pin.key)
+  a.pin.ping(b.pin.key)
+  await waitFor(() => a.pin.state.outbox.length === 0)
+  t.is(b.events.filter((e) => e.type === 'ping').length, 1)
+})
+
+test('a ping to an offline friend goes out when they come back', async (t) => {
+  const { phone } = await setup(t)
+  const a = await phone('Ana')
+
+  let saved = null
+  const bEvents = []
+  const testnet = a.pin.dht // same bootstrap for the second Ben
+  const b1 = new Pearpin({ dht: newNode(t, testnet), name: 'Ben', save: (s) => { saved = JSON.parse(JSON.stringify(s)) } })
+  await b1.start()
+  await b1.pair(a.pin.invite())
+  await waitFor(() => connected(a.pin, b1))
+  await b1.stop()
+  await waitFor(() => !connected(a.pin, b1))
+
+  const id = a.pin.ping(b1.key)
+  await sleep(300)
+  t.is(a.pin.state.outbox.length, 1, 'waits for Ben')
+
+  const b2 = new Pearpin({ dht: newNode(t, testnet), name: 'Ben', state: saved, emit: (e) => bEvents.push(e) })
+  await b2.start()
+  t.teardown(() => b2.stop())
+
+  await waitFor(() => bEvents.some((e) => e.type === 'ping'), 30_000)
+  await waitFor(() => a.pin.state.outbox.length === 0)
+  t.ok(a.events.some((e) => e.type === 'pinged' && e.id === id))
+})
+
 test('cleanFix keeps sane fixes only', (t) => {
   t.is(cleanFix(null), null)
   t.is(cleanFix({ lat: 91, lon: 0, at: 1 }), null)
@@ -265,6 +324,13 @@ test('decodeInvite rejects junk', (t) => {
   t.exception(() => decodeInvite('hello'), /Not a pearpin invite/)
   t.exception(() => decodeInvite('pearpin1:abc:def'), /Damaged/)
 })
+
+// Another DHT node on the same testnet as an existing one.
+function newNode (t, dht) {
+  const node = new DHT({ bootstrap: dht.bootstrapNodes, host: '127.0.0.1' })
+  t.teardown(() => node.destroy(), { order: Infinity })
+  return node
+}
 
 function friendOf (pin) {
   return pin.state.friends[0]

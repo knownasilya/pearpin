@@ -19,6 +19,10 @@ const MIN_RETRY = 1_000
 const MAX_RETRY = 30_000
 // A friend can ask for a fresh fix this often.
 const LOCATE_EVERY = 20_000
+// A ping to an offline friend waits this long for them.
+const PING_TTL = 60 * 60 * 1000
+// Pings from one friend closer together than this make one notification.
+const PING_EVERY = 5_000
 
 export class Pearpin {
   constructor ({ dht, state = {}, save = noop, emit = noop, name = '' }) {
@@ -27,13 +31,16 @@ export class Pearpin {
       seed: state.seed || toHex(crypto.randomBytes(32)),
       paused: state.paused === true,
       me: cleanFix(state.me),
-      friends: Array.isArray(state.friends) ? state.friends.map(cleanFriend).filter(Boolean) : []
+      friends: Array.isArray(state.friends) ? state.friends.map(cleanFriend).filter(Boolean) : [],
+      // Pings not acked yet: { id, to, at }
+      outbox: Array.isArray(state.outbox) ? state.outbox.filter(cleanPing) : []
     }
     this._save = save
     this.emit = emit
     this.keyPair = DHT.keyPair(fromHex(this.state.seed))
     this.name = cleanName(name)
     this.links = new Map() // friend key -> Link
+    this.heardPings = new Map() // ping id -> when, so a resend does not notify twice
     this.invitation = null // { token, code, timer } while an invite is open
     this.server = null
     this.started = false
@@ -86,7 +93,7 @@ export class Pearpin {
       paused: this.state.paused,
       me: this.state.me,
       invite: this.invitation ? this.invitation.code : null,
-      friends: this.state.friends.map((f) => ({ ...f, connected: this.links.get(f.publicKey)?.connected || false }))
+      friends: this.state.friends.map((f) => this._public(f))
     }
   }
 
@@ -215,6 +222,20 @@ export class Pearpin {
     return true
   }
 
+  // Nudge a friend: their phone shows a notification. Goes now when they are
+  // connected, else when they come back (within PING_TTL). Returns its id.
+  ping (publicKey) {
+    const friend = this.findFriend(publicKey)
+    if (!friend) return null
+
+    const ping = { id: toHex(crypto.randomBytes(8)), to: publicKey, at: Date.now() }
+    this.state.outbox.push(ping)
+    this.save()
+    this.links.get(publicKey)?.send({ type: 'ping', id: ping.id, at: ping.at })
+    this._emitState()
+    return ping.id
+  }
+
   // Remove a friend on both phones (theirs as soon as it is reachable now).
   unpair (publicKey) {
     const link = this.links.get(publicKey)
@@ -224,6 +245,7 @@ export class Pearpin {
     }
     this.links.delete(publicKey)
     this.state.friends = this.state.friends.filter((f) => f.publicKey !== publicKey)
+    this.state.outbox = this.state.outbox.filter((p) => p.to !== publicKey)
     this.save()
     this._emitState()
   }
@@ -314,6 +336,15 @@ export class Pearpin {
     const on = this.sharesWith(friend)
     link.send({ type: 'hello', name: this.name || undefined, sharing: on })
     if (on && this.state.me) link.send({ type: 'loc', ...this.state.me })
+
+    // Pings sent while they were away.
+    const now = Date.now()
+    const before = this.state.outbox.length
+    this.state.outbox = this.state.outbox.filter((p) => now - p.at < PING_TTL)
+    if (this.state.outbox.length !== before) this.save()
+    for (const p of this.state.outbox) {
+      if (p.to === friend.publicKey) link.send({ type: 'ping', id: p.id, at: p.at })
+    }
     this._emitState()
   }
 
@@ -356,11 +387,33 @@ export class Pearpin {
         this.emit({ type: 'locate', publicKey: friend.publicKey, name: friend.name })
         return
       }
+      case 'ping': {
+        if (typeof frame.id !== 'string' || frame.id.length > 64) return
+        link.send({ type: 'ack', id: frame.id })
+        const now = Date.now()
+        for (const [id, at] of this.heardPings) if (now - at > PING_TTL) this.heardPings.delete(id)
+        if (this.heardPings.has(frame.id)) return
+        this.heardPings.set(frame.id, now)
+        if (now - link.lastPing < PING_EVERY) return
+        link.lastPing = now
+        this.emit({ type: 'ping', publicKey: friend.publicKey, name: friend.name, at: now })
+        return
+      }
+      case 'ack': {
+        const i = this.state.outbox.findIndex((p) => p.id === frame.id && p.to === friend.publicKey)
+        if (i === -1) return
+        this.state.outbox.splice(i, 1)
+        this.save()
+        this.emit({ type: 'pinged', publicKey: friend.publicKey, name: friend.name, id: frame.id })
+        this._emitState()
+        return
+      }
       case 'unpaired': {
         const { publicKey, name } = friend
         link.close()
         this.links.delete(publicKey)
         this.state.friends = this.state.friends.filter((f) => f.publicKey !== publicKey)
+        this.state.outbox = this.state.outbox.filter((p) => p.to !== publicKey)
         this.save()
         this.emit({ type: 'removed', publicKey, name })
         this._emitState()
@@ -381,7 +434,12 @@ export class Pearpin {
   }
 
   _public (friend) {
-    return { ...friend, connected: this.links.get(friend.publicKey)?.connected || false }
+    return {
+      ...friend,
+      connected: this.links.get(friend.publicKey)?.connected || false,
+      // A ping to them that has not arrived yet.
+      pinging: this.state.outbox.some((p) => p.to === friend.publicKey)
+    }
   }
 
   _emitState () {
@@ -402,6 +460,7 @@ class Link {
     this.delay = MIN_RETRY
     this.wake = null
     this.lastLocate = 0
+    this.lastPing = 0
   }
 
   send (frame) {
@@ -498,6 +557,10 @@ function cleanFriend (f) {
     location: cleanFix(f.location),
     seenAt: typeof f.seenAt === 'number' ? f.seenAt : null
   }
+}
+
+function cleanPing (p) {
+  return p && typeof p.id === 'string' && typeof p.to === 'string' && typeof p.at === 'number'
 }
 
 function noop () {}

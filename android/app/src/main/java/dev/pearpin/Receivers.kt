@@ -21,3 +21,17 @@ class BootReceiver : BroadcastReceiver() {
     PinService.start(context)
   }
 }
+
+// "Ping back" on a ping notification.
+class PingReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {
+    val key = intent.getStringExtra(EXTRA_KEY) ?: return
+    PinService.start(context)
+    Hub.ping(key)
+    Notifier.cancelPing(context, key)
+  }
+
+  companion object {
+    const val EXTRA_KEY = "publicKey"
+  }
+}

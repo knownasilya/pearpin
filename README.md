@@ -8,15 +8,18 @@ It is built the same way as [pearbell](https://github.com/knownasilya/pearbell):
 
 ## Using it
 
-1. **Name your phone.** Friends see this name. You can change it later from the ⋮ menu.
+1. **Say your name.** Friends see it on their map. Change it later from the ⋮ menu.
 2. **Add a friend.** Both of you open **Add a friend**. One scans the other's code (or pastes it). Either direction works, and each code is good for one friend.
 3. **See each other.** Friends show on an OpenStreetMap map, with their distance, how fresh the fix is and their battery. Tap a friend to:
-   - **Update** — ask their phone for a fresh fix right now.
+   - **Ping** — a nudge: their phone shows "Sam pinged you", with Ping back. If they're offline, it goes out when they come back (within an hour), and the button says *Pinging…* until it arrives.
+   - **Refresh** — ask their phone for a fresh fix right now.
    - **Directions** — open the spot in your maps app.
    - **Share my location** — hide from just this friend. They forget your last location at once.
    - **Remove** — on both phones. To share again, add each other again.
 
-**Pause** (top of the map, or on the notification) hides you from everyone at once and keeps your per-friend choices for when you resume. While nobody can see you, the phone stops tracking itself.
+**Pause** (top of the map) hides you from everyone at once and keeps your per-friend choices for when you resume. While nobody can see you, the phone stops tracking itself.
+
+**A clear notification area.** A ping is the only thing that shows a notification. Android requires one notification while an app runs in the background; pearpin puts it in a minimized channel, so it has no status bar icon and stays folded at the bottom of the shade (expand it to see who can see you, with Pause). Pings, removals and app updates show as banners inside the app while it is open. Android's own location indicator still appears while the phone reads its location.
 
 ## How it works
 
@@ -31,7 +34,8 @@ It is built the same way as [pearbell](https://github.com/knownasilya/pearbell):
 - **Every phone listens and one side dials.** Each phone runs a HyperDHT server on its own key and only lets in its friends' keys. Between two friends, the phone with the lower key dials and redials (1 s back-off, up to 30 s, and at once on a network change); the other waits. So there is one connection per pair and no duplicates to sort out.
 - **Invites** are the inviter's public key plus a random one-time token. While the Add a friend screen is open, the inviter's firewall lets one stranger in to show the token; after that, each side only accepts the other's key.
 - **Location** comes from Android's own `LocationManager`, with the fused provider on Android 12+ and GPS/network before that. No Google Play services. It updates about once a minute in the background and every few seconds while the map is open. A fix goes to every connected friend you share with, and the latest one goes out again when a friend reconnects. Friends' last fixes are kept on the phone, so the map isn't empty while they are offline.
-- **The foreground service** keeps the worklet and the connections alive. Its notification always says who can see you, with a Pause button.
+- **The foreground service** keeps the worklet and the connections alive. Its notification is minimized (see above).
+- **Pings** wait in an outbox until the friend's phone acks them, so one sent to an offline friend arrives when they reconnect (within an hour). A resent ping never notifies twice.
 
 The wire protocol is documented at the top of [shared/protocol.js](shared/protocol.js).
 
@@ -45,6 +49,8 @@ On first start, allow location (and notifications). Two optional settings make s
 - **Battery: unrestricted**: Android won't stop pearpin in the background.
 
 The app shows a card for each one it is missing.
+
+**Updates.** As in pearbell, the app checks the GitHub releases every hour and installs new versions itself. Android asks you to confirm the first update; on Android 12 and later, the ones after that can install without a prompt. A new version shows as a banner in the app, never as a notification. Turn auto-install off, or check by hand, under ⋮ → Updates. Updates only install over an APK signed with the same key, so they start working once releases are signed with the stable key (below).
 
 ## Develop
 
@@ -72,7 +78,9 @@ npm run android:build            # android/app/build/outputs/apk/release/app-rel
 
 Building needs JDK 17 or later and the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `android/local.properties`). With the phone plugged in, `npm run android:install` installs a debug build.
 
-[.github/workflows/android.yml](.github/workflows/android.yml) runs the tests and builds the APK on every push and pull request; a `v*` tag publishes a release with the APK. Signing works as in pearbell, with the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets. Without them, each build gets a throwaway key.
+[.github/workflows/android.yml](.github/workflows/android.yml) runs the tests, builds the APK and takes emulator screenshots on every push and pull request; a `v*` tag publishes a release with the APK.
+
+Releases use [release-plan](https://github.com/release-plan/release-plan), as in pearbell. Give each pull request one label: `breaking`, `enhancement`, `bug`, `documentation` or `internal`. After a merge to main, a "Prepare Release" pull request shows the next version and its changelog; merging it tags the release and builds the APK for it. See [RELEASE.md](RELEASE.md). Signing works as in pearbell, with the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets. Without them, each build gets a throwaway key.
 
 ## Limits
 

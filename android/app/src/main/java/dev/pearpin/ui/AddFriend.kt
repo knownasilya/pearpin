@@ -132,7 +132,7 @@ private fun Steps(invite: String?, pairing: Pairing) {
     }
     Spacer(Modifier.height(8.dp))
     Text(
-      "Shown as $name · good for one friend",
+      "They'll see you as $name · good for one friend",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.outline,
       textAlign = TextAlign.Center,

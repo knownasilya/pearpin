@@ -70,9 +70,9 @@ fun OnboardScreen(onAskLocation: () -> Unit, onDone: () -> Unit) {
       value = name,
       onValueChange = { name = it.take(64) },
       singleLine = true,
-      isError = !ok,
       shape = MaterialTheme.shapes.medium,
-      supportingText = { Text(if (ok) "Your friends see this name." else "Give yourself a name.") },
+      placeholder = { Text("Sam") },
+      supportingText = { Text("Your friends see this name on their map.") },
       modifier = Modifier.fillMaxWidth(),
     )
 

@@ -4,8 +4,9 @@
 // newline-delimited JSON.
 //
 // Kotlin -> worklet: init, invite, cancel-invite, pair, location, share, pause,
-//                    locate, unpair, rename
-// worklet -> Kotlin: ready, state, invite, paired, pair-error, locate, removed, error
+//                    locate, ping, unpair, rename
+// worklet -> Kotlin: ready, state, invite, paired, pair-error, locate, ping,
+//                    pinged, removed, error
 import fs from 'bare-fs'
 import path from 'bare-path'
 import DHT from 'hyperdht'
@@ -44,6 +45,7 @@ async function oncommand (cmd) {
     case 'share': return pin.share(cmd.publicKey, cmd.on === true)
     case 'pause': return pin.pause(cmd.on === true)
     case 'locate': return pin.locate(cmd.publicKey)
+    case 'ping': return pin.ping(cmd.publicKey)
     case 'unpair': return pin.unpair(cmd.publicKey)
     case 'rename': return pin.setName(cmd.name)
   }

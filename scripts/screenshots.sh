@@ -57,7 +57,7 @@ start_friend() {
         break
       }
     }' "$dir/state.json"
-  node test/fake-friend.js --dir "$dir" --name "$1" --at "$2" > "$dir/log" 2>&1 &
+  node test/fake-friend.js --dir "$dir" --name "$1" --at "$2" --ping-back "$3" > "$dir/log" 2>&1 &
   for _ in $(seq 60); do
     code=$(sed -n 's/^INVITE //p' "$dir/log")
     [ -n "$code" ] && break
@@ -84,14 +84,18 @@ add_friend() {
   fi
 }
 
-ANA=$(start_friend Ana 52.5262,13.4170)
-BEN=$(start_friend Ben 52.5140,13.3890)
+ANA=$(start_friend Ana 52.5262,13.4170 15)
+BEN=$(start_friend Ben 52.5140,13.3890 3)
 echo "Ana: $ANA"
 echo "Ben: $BEN"
 
 adb shell am start -n dev.pearpin/.MainActivity
 $UI wait "Continue" 60
 shot 01-onboarding
+$UI tap-class android.widget.EditText
+adb shell input text "Sam"
+adb shell input keyevent 111
+shot 01-onboarding-name 2
 $UI tap "Continue"
 
 $UI wait "No friends yet" 60
@@ -106,5 +110,29 @@ shot 05-map 15
 $UI tap "Ben"
 shot 06-friend 3
 
+# Ping Ben; he pings back within seconds, while the app is open: a banner,
+# not a notification.
+$UI tap "Ping"
+$UI wait "Ben pinged you" 60 && shot 08-ping-banner 0 || shot 08-no-ping-banner 0
+
+# Away from the app, the notification area stays clear...
+adb shell input keyevent 3
+sleep 3
+adb shell cmd statusbar expand-notifications
+shot 09-shade-quiet 3
+adb shell cmd statusbar collapse
+
+# ...until a friend pings: Ana answers a ping 15 s later.
+adb shell am start -n dev.pearpin/.MainActivity
+$UI tap "Ana" 30
+$UI tap "Ping" 30
+adb shell input keyevent 3
+sleep 25
+shot 10-status-bar-ping 0
+adb shell cmd statusbar expand-notifications
+shot 11-ping-notification 3
+adb shell cmd statusbar collapse
+
+adb shell am start -n dev.pearpin/.MainActivity
 adb shell cmd uimode night yes
 shot 07-map-dark 8

@@ -32,6 +32,13 @@ class PinService : Service() {
   private var writing = false
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private lateinit var tracker: Tracker
+  private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+  private val checkUpdates = object : Runnable {
+    override fun run() {
+      Updater.check(this@PinService)
+      ticker.postDelayed(this, 60 * 60 * 1000L)
+    }
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -42,6 +49,7 @@ class PinService : Service() {
 
     tracker = Tracker(this) { Hub.location(it) }
     startWorklet()
+    ticker.post(checkUpdates)
 
     // Track only while sharing with someone (fast with the app open, about
     // once a minute otherwise), or while the map is on screen.
@@ -93,6 +101,7 @@ class PinService : Service() {
   }
 
   override fun onDestroy() {
+    ticker.removeCallbacks(checkUpdates)
     scope.cancel()
     tracker.stop()
     Hub.detach()
@@ -198,7 +207,15 @@ class PinService : Service() {
       "pair-error" -> Hub.pairing.value = Pairing.Failed(event.optString("error"))
       // A friend asked where we are.
       "locate" -> tracker.once()
-      "removed" -> Notifier.removed(this, event.optString("name"))
+      // A friend pinged us: the one thing that may show a notification.
+      "ping" -> {
+        val key = event.optString("publicKey")
+        val name = event.optString("name")
+        if (Hub.visible.value) Hub.notice.value = Notice("$name pinged you", key)
+        else Notifier.ping(this, key, name, Hub.friends.value.find { it.publicKey == key }, Hub.me.value)
+      }
+      "pinged" -> if (Hub.visible.value) Hub.notice.value = Notice("${event.optString("name")} got your ping", event.optString("publicKey"))
+      "removed" -> if (Hub.visible.value) Hub.notice.value = Notice("${event.optString("name")} removed you")
       "error" -> {
         Log.e(TAG, event.optString("error"))
         Hub.lastError.value = event.optString("error")
