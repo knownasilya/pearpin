@@ -237,7 +237,8 @@ private fun TopBar(paused: Boolean, friends: List<Friend>, modifier: Modifier) {
       shadowElevation = 3.dp,
       modifier = Modifier.weight(1f),
     ) {
-      Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+      // As tall as the ⋮ button beside it, with or without Pause.
+      Row(Modifier.height(48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(
           painterResource(R.drawable.ic_pin), contentDescription = null,
           tint = if (paused) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
