@@ -2,8 +2,6 @@
 
 **Location sharing without the tracking.** See your household and friends on a map, phone to phone.
 
-![The map with two friends](app-page/05-map.png)
-
 ## How it works
 
 1. **Say your name.** That's the setup.
@@ -16,8 +14,6 @@
 - **Ping** someone to get their attention.
 - **Refresh** one person, or get **Directions** to them.
 - **Hide from one person, or pause** for everyone.
-
-![A friend's card with Ping, Refresh and Directions](app-page/06-friend.png)
 
 ## Private and light
 
