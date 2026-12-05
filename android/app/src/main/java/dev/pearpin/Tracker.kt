@@ -20,8 +20,8 @@ import android.util.Log
 // reading when the app opens, when a friend asks, or when you tap the locate
 // button. It is skipped when the last reading is under a minute old, uses a
 // recent reading another app made when there is one, and asks for balanced
-// accuracy (Wi-Fi and cell, tens of meters); GPS only when there is nothing
-// else, and never for longer than 30 s.
+// accuracy (Wi-Fi and cell, tens of meters), then one GPS try only when that
+// finds nothing; each try gives up after 30 s.
 class Tracker(private val context: Context, private val onFix: (Fix) -> Unit) {
   private val lm = context.getSystemService(LocationManager::class.java)
   private val main = Handler(Looper.getMainLooper())
@@ -37,26 +37,33 @@ class Tracker(private val context: Context, private val onFix: (Fix) -> Unit) {
     // A recent reading another app made is as good as a new one.
     lastKnown()?.takeIf { System.currentTimeMillis() - it.time < FRESH_ENOUGH }?.let { return deliver(it) }
 
-    val provider = provider() ?: return
+    request(provider() ?: return, precise = false)
+  }
+
+  // Balanced first; when that finds nothing (Wi-Fi location off, no cell
+  // fix), one precise try with GPS, still capped at 30 s.
+  @SuppressLint("MissingPermission")
+  private fun request(provider: String, precise: Boolean) {
     val signal = CancellationSignal()
     asking = signal
     // Give up rather than keep the radio on.
     main.postDelayed({ if (asking === signal) { signal.cancel(); asking = null } }, GIVE_UP_AFTER)
+    val got = { loc: Location? -> done(signal, loc, precise) }
 
     try {
       if (Build.VERSION.SDK_INT >= 31) {
         val request = LocationRequest.Builder(0L)
-          .setQuality(LocationRequest.QUALITY_BALANCED_POWER_ACCURACY)
+          .setQuality(if (precise) LocationRequest.QUALITY_HIGH_ACCURACY else LocationRequest.QUALITY_BALANCED_POWER_ACCURACY)
           .setDurationMillis(GIVE_UP_AFTER)
           .build()
-        lm.getCurrentLocation(provider, request, signal, context.mainExecutor) { loc -> done(signal, loc) }
+        lm.getCurrentLocation(provider, request, signal, context.mainExecutor) { got(it) }
       } else if (Build.VERSION.SDK_INT >= 30) {
-        lm.getCurrentLocation(provider, signal, context.mainExecutor) { loc -> done(signal, loc) }
+        lm.getCurrentLocation(provider, signal, context.mainExecutor) { got(it) }
       } else {
         lateinit var one: Listener
         one = Listener { loc ->
           lm.removeUpdates(one)
-          done(signal, loc)
+          got(loc)
         }
         signal.setOnCancelListener { lm.removeUpdates(one) }
         lm.requestLocationUpdates(provider, 0L, 0f, one, Looper.getMainLooper())
@@ -72,9 +79,18 @@ class Tracker(private val context: Context, private val onFix: (Fix) -> Unit) {
     asking = null
   }
 
-  private fun done(signal: CancellationSignal, loc: Location?) {
-    if (asking === signal) asking = null
-    loc?.let(::deliver)
+  private fun done(signal: CancellationSignal, loc: Location?, precise: Boolean) {
+    if (asking !== signal) return
+    asking = null
+    if (loc != null) return deliver(loc)
+    if (!precise) preciseProvider()?.let { request(it, precise = true) }
+  }
+
+  // GPS: fused at high accuracy on Android 12+, else the GPS provider.
+  private fun preciseProvider(): String? {
+    if (!Permissions.precise(context)) return null
+    if (Build.VERSION.SDK_INT >= 31 && lm.hasProvider(LocationManager.FUSED_PROVIDER)) return LocationManager.FUSED_PROVIDER
+    return LocationManager.GPS_PROVIDER.takeIf { lm.isProviderEnabled(it) }
   }
 
   // Fused (Android 12+) balances by itself; before that, network first.
