@@ -4,7 +4,7 @@
 // newline-delimited JSON.
 //
 // Kotlin -> worklet: init, invite, cancel-invite, pair, location, share, pause,
-//                    locate, ping, unpair, rename
+//                    locate, locate-all, ping, unpair, rename
 // worklet -> Kotlin: ready, state, invite, paired, pair-error, locate, ping,
 //                    pinged, removed, error
 import fs from 'bare-fs'
@@ -45,6 +45,7 @@ async function oncommand (cmd) {
     case 'share': return pin.share(cmd.publicKey, cmd.on === true)
     case 'pause': return pin.pause(cmd.on === true)
     case 'locate': return pin.locate(cmd.publicKey)
+    case 'locate-all': return pin.locateAll()
     case 'ping': return pin.ping(cmd.publicKey)
     case 'unpair': return pin.unpair(cmd.publicKey)
     case 'rename': return pin.setName(cmd.name)

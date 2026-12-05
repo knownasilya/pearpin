@@ -140,7 +140,10 @@ fun HomeScreen(
 
       if (me != null) {
         SmallFloatingActionButton(
-          onClick = { look(listOf(me), 16.0) },
+          onClick = {
+            Hub.wantFix.value++
+            look(listOf(me), 16.0)
+          },
           modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
           containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         ) {
@@ -164,14 +167,14 @@ fun HomeScreen(
             onAskLocation,
           )
           friends.any { it.sharing } && !hasBackground -> Banner(
-            "Keep sharing after a restart",
-            "Choose \"Allow all the time\" so sharing comes back on its own when the phone restarts.",
+            "Answer friends while pearpin is closed",
+            "Choose \"Allow all the time\" so a friend who opens pearpin can see where you are, even when your app is closed.",
             "Open settings",
             onAskBackground,
           )
           friends.isNotEmpty() && !Battery.exempt(context) && !Battery.bannerHidden(context) -> Banner(
             "Keep sharing in the background",
-            "Android may stop pearpin to save battery. Let it run.",
+            "pearpin only reads your location when a friend asks, but Android may stop it in the background. Let it run.",
             "Allow",
             {
               context.startActivity(

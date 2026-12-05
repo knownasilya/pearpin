@@ -12,12 +12,14 @@ It is built the same way as [pearbell](https://github.com/knownasilya/pearbell):
 2. **Add a friend.** Both of you open **Add a friend**. One scans the other's code (or pastes it). Either direction works, and each code is good for one friend.
 3. **See each other.** Friends show on an OpenStreetMap map, with their distance, how fresh the fix is and their battery. Tap a friend to:
    - **Ping** — a nudge: their phone shows "Sam pinged you", with Ping back. If they're offline, it goes out when they come back (within an hour), and the button says *Pinging…* until it arrives.
-   - **Refresh** — ask their phone for a fresh fix right now.
+   - **Refresh** — ask their phone for a fresh reading right now.
    - **Directions** — open the spot in your maps app.
    - **Share my location** — hide from just this friend. They forget your last location at once.
    - **Remove** — on both phones. To share again, add each other again.
 
-**Pause** (top of the map) hides you from everyone at once and keeps your per-friend choices for when you resume. While nobody can see you, the phone stops tracking itself.
+**No tracking.** pearpin never follows you around in the background. Opening the app takes one location reading, shares it, and asks each friend's phone for one in return (at most once a minute, however often you open it). A friend's phone takes a reading only when asked, and skips it when its last one is under a minute old. So each person is as fresh as the last time someone opened the app, and the battery is left alone.
+
+**Pause** (top of the map) hides you from everyone at once and keeps your per-friend choices for when you resume.
 
 **A clear notification area.** A ping is the only thing that shows a notification. Android requires one notification while an app runs in the background; pearpin puts it in a minimized channel, so it has no status bar icon and stays folded at the bottom of the shade (expand it to see who can see you, with Pause). Pings, removals and app updates show as banners inside the app while it is open. Android's own location indicator still appears while the phone reads its location.
 
@@ -33,7 +35,7 @@ It is built the same way as [pearbell](https://github.com/knownasilya/pearbell):
 
 - **Every phone listens and one side dials.** Each phone runs a HyperDHT server on its own key and only lets in its friends' keys. Between two friends, the phone with the lower key dials and redials (1 s back-off, up to 30 s, and at once on a network change); the other waits. So there is one connection per pair and no duplicates to sort out.
 - **Invites** are the inviter's public key plus a random one-time token. While the Add a friend screen is open, the inviter's firewall lets one stranger in to show the token; after that, each side only accepts the other's key.
-- **Location** comes from Android's own `LocationManager`, with the fused provider on Android 12+ and GPS/network before that. No Google Play services. It updates about once a minute in the background and every few seconds while the map is open. A fix goes to every connected friend you share with, and the latest one goes out again when a friend reconnects. Friends' last fixes are kept on the phone, so the map isn't empty while they are offline.
+- **Location** comes from Android's own `LocationManager` (no Google Play services), one reading at a time: when the app opens, when a friend asks (`locate`), or when you tap the locate button. Readings use balanced accuracy (Wi-Fi and cell, tens of meters), reuse a recent reading another app made when there is one, use GPS only when nothing else is available, and give up after 30 s. Friends' last readings are kept on the phone, so the map isn't empty while they are offline.
 - **The foreground service** keeps the worklet and the connections alive. Its notification is minimized (see above).
 - **Pings** wait in an outbox until the friend's phone acks them, so one sent to an offline friend arrives when they reconnect (within an hour). A resent ping never notifies twice.
 

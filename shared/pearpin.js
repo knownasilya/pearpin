@@ -19,6 +19,10 @@ const MIN_RETRY = 1_000
 const MAX_RETRY = 30_000
 // A friend can ask for a fresh fix this often.
 const LOCATE_EVERY = 20_000
+// Opening the app asks every friend for a fix, at most this often...
+const LOCATE_ALL_EVERY = 60_000
+// ...and friends who connect this soon after are asked too.
+const LOCATE_ALL_WINDOW = 2 * 60_000
 // A ping to an offline friend waits this long for them.
 const PING_TTL = 60 * 60 * 1000
 // Pings from one friend closer together than this make one notification.
@@ -41,6 +45,7 @@ export class Pearpin {
     this.name = cleanName(name)
     this.links = new Map() // friend key -> Link
     this.heardPings = new Map() // ping id -> when, so a resend does not notify twice
+    this.locatedAll = 0 // when the app last asked every friend for a fix
     this.invitation = null // { token, code, timer } while an invite is open
     this.server = null
     this.started = false
@@ -222,6 +227,24 @@ export class Pearpin {
     return true
   }
 
+  // The app was opened: ask every friend who shares with us for a fresh fix,
+  // once. Phones only find their location when asked (or while their own
+  // app is open), so nothing runs all day. Returns how many were asked now.
+  locateAll () {
+    const now = Date.now()
+    if (now - this.locatedAll < LOCATE_ALL_EVERY) return 0
+    this.locatedAll = now
+
+    let asked = 0
+    for (const link of this.links.values()) {
+      if (!link.connected || !link.friend.theirSharing) continue
+      link.send({ type: 'locate' })
+      link.askedAt = now
+      asked++
+    }
+    return asked
+  }
+
   // Nudge a friend: their phone shows a notification. Goes now when they are
   // connected, else when they come back (within PING_TTL). Returns its id.
   ping (publicKey) {
@@ -337,8 +360,14 @@ export class Pearpin {
     link.send({ type: 'hello', name: this.name || undefined, sharing: on })
     if (on && this.state.me) link.send({ type: 'loc', ...this.state.me })
 
-    // Pings sent while they were away.
+    // The app was opened a moment ago and this friend was not there yet.
     const now = Date.now()
+    if (now - this.locatedAll < LOCATE_ALL_WINDOW && link.askedAt < this.locatedAll && friend.theirSharing) {
+      link.send({ type: 'locate' })
+      link.askedAt = now
+    }
+
+    // Pings sent while they were away.
     const before = this.state.outbox.length
     this.state.outbox = this.state.outbox.filter((p) => now - p.at < PING_TTL)
     if (this.state.outbox.length !== before) this.save()
@@ -461,6 +490,7 @@ class Link {
     this.wake = null
     this.lastLocate = 0
     this.lastPing = 0
+    this.askedAt = 0 // when locateAll last asked this friend
   }
 
   send (frame) {

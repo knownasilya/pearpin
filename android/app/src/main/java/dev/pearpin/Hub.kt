@@ -60,11 +60,13 @@ object Hub {
   val invite = MutableStateFlow<String?>(null)
   val pairing = MutableStateFlow<Pairing>(Pairing.Idle)
   val lastError = MutableStateFlow<String?>(null)
-  // The app is on screen: track faster so the map feels live.
+  // The app is on screen: take a reading and ask friends for theirs.
   val visible = MutableStateFlow(false)
   // Bumped when location permission may have changed, so the service rechecks.
   val permissions = MutableStateFlow(0)
   val notice = MutableStateFlow<Notice?>(null)
+  // Bumped by the locate button: take one reading now.
+  val wantFix = MutableStateFlow(0)
   // A friend to show on the map, set when a ping notification is tapped.
   val focus = MutableStateFlow<String?>(null)
 
@@ -136,8 +138,6 @@ object Hub {
 
   fun unpair(publicKey: String) = command("unpair", "publicKey" to publicKey)
 
-  // Whether the phone needs to track itself at all.
-  fun sharingWithAnyone() = !paused.value && friends.value.any { it.sharing }
 
   fun applyState(event: JSONObject) {
     paused.value = event.optBoolean("paused")

@@ -21,7 +21,8 @@ import to.holepunch.bare.kit.IPC
 import to.holepunch.bare.kit.Worklet
 
 // Keeps the Bare worklet (and so the DHT server and the links to friends)
-// alive in the background, and feeds it this phone's location. Android needs a
+// alive in the background, and gives it this phone's location when the app
+// opens or a friend asks (no tracking; see Tracker). Android needs a
 // foreground service for both; its type is "location" once the user allowed
 // location access, else "remoteMessaging" so friends' updates still come in.
 class PinService : Service() {
@@ -51,18 +52,26 @@ class PinService : Service() {
     startWorklet()
     ticker.post(checkUpdates)
 
-    // Track only while sharing with someone (fast with the app open, about
-    // once a minute otherwise), or while the map is on screen.
+    // No tracking: one reading when the app comes on screen, and every
+    // friend is asked for theirs (at most once a minute; see locateAll).
     scope.launch {
-      combine(Hub.paused, Hub.friends, Hub.visible) { _, _, _ -> desiredMode() }.collectLatest { tracker.set(it) }
+      Hub.visible.collectLatest { visible ->
+        if (!visible) return@collectLatest
+        tracker.fresh()
+        Hub.command("locate-all")
+      }
+    }
+
+    // The locate button on the map.
+    scope.launch {
+      Hub.wantFix.collectLatest { if (it > 0) tracker.fresh() }
     }
 
     // Location access granted (or taken away) while we run.
     scope.launch {
       Hub.permissions.collectLatest {
         goForeground()
-        tracker.stop()
-        tracker.set(desiredMode())
+        if (Hub.visible.value) tracker.fresh()
       }
     }
 
@@ -72,12 +81,6 @@ class PinService : Service() {
         Notifier.updateService(this@PinService, paused, friends)
       }
     }
-  }
-
-  private fun desiredMode() = when {
-    Hub.visible.value -> Tracker.Mode.LIVE
-    Hub.sharingWithAnyone() -> Tracker.Mode.BACKGROUND
-    else -> Tracker.Mode.OFF
   }
 
   // Android wants startForeground() after every startForegroundService().
@@ -206,7 +209,7 @@ class PinService : Service() {
       "paired" -> Hub.pairing.value = Pairing.Done(event.getJSONObject("friend").optString("name"))
       "pair-error" -> Hub.pairing.value = Pairing.Failed(event.optString("error"))
       // A friend asked where we are.
-      "locate" -> tracker.once()
+      "locate" -> tracker.fresh()
       // A friend pinged us: the one thing that may show a notification.
       "ping" -> {
         val key = event.optString("publicKey")

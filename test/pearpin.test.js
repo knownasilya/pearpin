@@ -182,6 +182,35 @@ test('locate asks the friend phone for a fresh fix', async (t) => {
   t.is(a.events.filter((e) => e.type === 'locate').length, 1)
 })
 
+test('opening the app asks every friend once, not again right away', async (t) => {
+  const { phone } = await setup(t)
+  const a = await phone('Ana')
+  const b = await phone('Ben')
+  const c = await phone('Cleo')
+  await b.pin.pair(a.pin.invite())
+  await c.pin.pair(a.pin.invite())
+  await waitFor(() => connected(a.pin, b.pin) && connected(a.pin, c.pin))
+
+  t.is(a.pin.locateAll(), 2)
+  await waitFor(() => b.events.some((e) => e.type === 'locate') && c.events.some((e) => e.type === 'locate'))
+
+  t.is(a.pin.locateAll(), 0, 'not again within a minute')
+  await sleep(300)
+  t.is(b.events.filter((e) => e.type === 'locate').length, 1)
+})
+
+test('a friend who connects just after the app opened is asked too', async (t) => {
+  const { a, b } = await friends(t)
+
+  a.pin.links.get(b.pin.key).conn.destroy()
+  await waitFor(() => !connected(a.pin, b.pin))
+  t.is(a.pin.locateAll(), 0, 'nobody connected yet')
+
+  await waitFor(() => connected(a.pin, b.pin) && connected(b.pin, a.pin))
+  await waitFor(() => b.events.some((e) => e.type === 'locate'))
+  t.pass('asked on reconnect')
+})
+
 test('locate is ignored when not sharing with that friend', async (t) => {
   const { a, b } = await friends(t)
 
