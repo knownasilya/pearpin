@@ -4,6 +4,19 @@ plugins {
   id "org.jetbrains.kotlin.plugin.compose"
 }
 
+def root = rootProject.projectDir.parentFile
+
+def keystoreProperties = new Properties()
+def keystoreFile = rootProject.file("keystore.properties")
+if (keystoreFile.exists()) keystoreFile.withInputStream { keystoreProperties.load(it) }
+
+def appVersion = (System.getenv("PEARPIN_VERSION")
+  ?: new groovy.json.JsonSlurper().parse(new File(root, "package.json")).version).replaceFirst(/^v/, "")
+def appVersionCode = {
+  def p = appVersion.replaceFirst(/-.*/, "").tokenize(".").collect { it.toInteger() } + [0, 0, 0]
+  p[0] * 1000000 + p[1] * 1000 + p[2]
+}()
+
 android {
   namespace = "dev.pearpin"
   compileSdk = 36
@@ -12,10 +25,11 @@ android {
     applicationId = "dev.pearpin"
     minSdk = 29
     targetSdk = 35
-    // CI sets these: each build gets a higher code, so a new APK installs
-    // over the old one.
-    versionCode = (System.getenv("PEARPIN_VERSION_CODE") ?: "1").toInteger()
-    versionName = (System.getenv("PEARPIN_VERSION") ?: "0.1.0").replaceFirst(/^v/, "")
+    // The version is package.json's (scripts/release-android.sh bumps it), or
+    // PEARPIN_VERSION. versionCode = major*1000000 + minor*1000 + patch, as in
+    // Workman's Bible, so each bump installs over the last.
+    versionName = appVersion
+    versionCode = appVersionCode
 
     // Phones are arm64; x86_64 covers Intel emulators.
     ndk {
@@ -23,6 +37,10 @@ android {
     }
   }
 
+  // The release key comes from android/keystore.properties on your computer
+  // (storeFile, storePassword, keyAlias, keyPassword; never committed), or from
+  // the PEARPIN_KEYSTORE* variables. Phones only take an update signed with
+  // the same key as the installed app.
   signingConfigs {
     release {
       def keystore = System.getenv("PEARPIN_KEYSTORE")
@@ -31,6 +49,11 @@ android {
         storePassword = System.getenv("PEARPIN_KEYSTORE_PASSWORD")
         keyAlias = System.getenv("PEARPIN_KEY_ALIAS")
         keyPassword = System.getenv("PEARPIN_KEY_PASSWORD")
+      } else if (keystoreProperties) {
+        storeFile = rootProject.file(keystoreProperties["storeFile"])
+        storePassword = keystoreProperties["storePassword"]
+        keyAlias = keystoreProperties["keyAlias"]
+        keyPassword = keystoreProperties["keyPassword"]
       }
     }
   }
@@ -40,7 +63,7 @@ android {
       minifyEnabled = false
       // Without a release key, fall back to the debug key so the APK still
       // installs. Android only accepts updates signed with the same key.
-      signingConfig = System.getenv("PEARPIN_KEYSTORE") ? signingConfigs.release : signingConfigs.debug
+      signingConfig = (System.getenv("PEARPIN_KEYSTORE") || keystoreProperties) ? signingConfigs.release : signingConfigs.debug
     }
   }
 
@@ -73,7 +96,6 @@ android {
 
 // The worklet JS and its native addons come from the repo root, where the
 // shared code and node_modules live.
-def root = rootProject.projectDir.parentFile
 def entry = "android/app/src/main/js/app.js"
 
 tasks.register("linkAddons", Exec) {

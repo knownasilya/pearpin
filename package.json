@@ -9,7 +9,9 @@
     "android:fetch-bare-kit": "scripts/fetch-bare-kit.sh",
     "android:build": "cd android && ./gradlew assembleRelease",
     "android:install": "cd android && ./gradlew installDebug",
-    "screenshots": "scripts/screenshots.sh"
+    "screenshots": "scripts/screenshots.sh",
+    "android:release": "scripts/release-android.sh",
+    "release:publish": "scripts/publish-release.sh"
   },
   "license": "Apache-2.0",
   "dependencies": {
@@ -24,8 +26,7 @@
     "bare-pack": "^3.0.2",
     "bare-path": "^3.1.2",
     "brittle": "^4.5.0",
-    "qrcode-terminal": "^0.12.0",
-    "release-plan": "^0.18.0"
+    "qrcode-terminal": "^0.12.0"
   },
   "engines": {
     "node": ">=20"
@@ -34,9 +35,5 @@
     "type": "git",
     "url": "git+https://github.com/knownasilya/pearpin.git"
   },
-  "release-plan": {
-    "semverIncrementAs": {
-      "major": "minor"
-    }
-  }
+  "private": true
 }

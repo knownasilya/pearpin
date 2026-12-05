@@ -11,3 +11,7 @@ android/app/src/main/assets/app.bundle
 .fake-friend/
 .ci-friends/
 screenshots/
+android/keystore.properties
+*.jks
+*.keystore
+dist-release/

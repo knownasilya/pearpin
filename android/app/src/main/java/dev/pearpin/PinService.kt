@@ -33,13 +33,6 @@ class PinService : Service() {
   private var writing = false
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private lateinit var tracker: Tracker
-  private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
-  private val checkUpdates = object : Runnable {
-    override fun run() {
-      Updater.check(this@PinService)
-      ticker.postDelayed(this, 60 * 60 * 1000L)
-    }
-  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,7 +43,6 @@ class PinService : Service() {
 
     tracker = Tracker(this) { Hub.location(it) }
     startWorklet()
-    ticker.post(checkUpdates)
 
     // No tracking: one reading when the app comes on screen, and every
     // friend is asked for theirs (at most once a minute; see locateAll).
@@ -104,7 +96,6 @@ class PinService : Service() {
   }
 
   override fun onDestroy() {
-    ticker.removeCallbacks(checkUpdates)
     scope.cancel()
     tracker.stop()
     Hub.detach()

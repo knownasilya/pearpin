@@ -1,5 +1,7 @@
-# Tests the shared core, builds the Android APK, and on a v* tag
-# publishes a GitHub Release with the APK attached.
+# Tests the shared core and builds the Android APK on every pull request and
+# push to main, so a change is known to compile, and uploads the APK as an
+# artifact to sideload. Releases are built on your own computer and published
+# to ilyaradchenko.com (scripts/publish-release.sh), not here.
 #
 # Optional repository secrets for a stable signing key (without them the APK
 # is signed with a throwaway debug key, and updates won't install over it):
@@ -12,12 +14,11 @@ name: Android
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-${{ github.ref }}
@@ -72,15 +73,13 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease --console=plain
         env:
-          PEARPIN_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.1.0-dev' }}
-          PEARPIN_VERSION_CODE: ${{ github.run_number }}
           PEARPIN_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           PEARPIN_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           PEARPIN_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Name the APK
         run: |
-          name="pearpin-${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}.apk"
+          name="pearpin-build-${{ github.run_number }}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$name"
           echo "APK=$name" >> "$GITHUB_ENV"
 
@@ -88,14 +87,3 @@ jobs:
         with:
           name: pearpin-apk
           path: ${{ env.APK }}
-
-      - name: Publish the release
-        if: github.ref_type == 'tag'
-        run: |
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$APK" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "$APK" --generate-notes
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}

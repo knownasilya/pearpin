@@ -106,6 +106,7 @@ fun UpdateSettings() {
   val context = LocalContext.current
   val state by Updater.state.collectAsStateWithLifecycle()
   var auto by remember { mutableStateOf(Updater.autoInstall(context)) }
+  var beta by remember { mutableStateOf(Updater.beta(context)) }
 
   Column {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -124,6 +125,16 @@ fun UpdateSettings() {
       Switch(checked = auto, onCheckedChange = {
         auto = it
         Updater.setAutoInstall(context, it)
+      })
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.weight(1f)) {
+        Text("Beta releases", style = MaterialTheme.typography.bodyMedium)
+        Text("Try new versions before everyone else", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+      Switch(checked = beta, onCheckedChange = {
+        beta = it
+        Updater.setBeta(context, it)
       })
     }
     TextButton(onClick = {

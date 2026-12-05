@@ -43,7 +43,7 @@ The wire protocol is documented at the top of [shared/protocol.js](shared/protoc
 
 ## Install
 
-It needs Android 10 or later. Download the `pearpin-apk` artifact from the newest green run under Actions (or a release's `pearpin-vX.Y.Z.apk`), open it on the phone and allow installs from that source. With USB debugging on, `adb install pearpin-*.apk` also works.
+It needs Android 10 or later. Get the latest APK from [ilyaradchenko.com/apps/pearpin](https://ilyaradchenko.com/apps/pearpin), open it on the phone and allow installs from that source. (A test build from any green run under Actions, the `pearpin-apk` artifact, works too.) With USB debugging on, `adb install pearpin-*.apk` also works.
 
 On first start, allow location (and notifications). Two optional settings make sharing more reliable:
 
@@ -52,7 +52,7 @@ On first start, allow location (and notifications). Two optional settings make s
 
 The app shows a card for each one it is missing.
 
-**Updates.** As in pearbell, the app checks the GitHub releases every hour and installs new versions itself. Android asks you to confirm the first update; on Android 12 and later, the ones after that can install without a prompt. A new version shows as a banner in the app, never as a notification. Turn auto-install off, or check by hand, under ⋮ → Updates. Updates only install over an APK signed with the same key, so they start working once releases are signed with the stable key (below).
+**Updates.** The app updates itself from ilyaradchenko.com (see [Releases and auto-updates](#releases-and-auto-updates)). A new version shows as a banner in the app, never as a notification. Turn auto-install off, opt into beta releases, or check by hand, under ⋮ → Updates.
 
 ## Develop
 
@@ -85,14 +85,44 @@ It reinstalls pearpin, pairs it with two fake friends (Ana and Ben), pings back 
 
 ```bash
 npm run android:fetch-bare-kit   # once; downloads the Bare Kit prebuild (~400 MB zip, needs gh)
-npm run android:build            # android/app/build/outputs/apk/release/app-release.apk
+npm run android:build            # android/app/build/outputs/apk/release/app-release.apk (signed with android/keystore.properties when present)
 ```
 
 Building needs JDK 17 or later and the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `android/local.properties`). With the phone plugged in, `npm run android:install` installs a debug build.
 
-[.github/workflows/android.yml](.github/workflows/android.yml) runs the tests and builds the APK on every push and pull request; a `v*` tag publishes a release with the APK.
+[.github/workflows/android.yml](.github/workflows/android.yml) runs the tests and builds the APK on every push and pull request, so a change is known to compile, and keeps the APK as an artifact to sideload. Releases don't come from CI (below).
 
-Releases use [release-plan](https://github.com/release-plan/release-plan), as in pearbell. Give each pull request one label: `breaking`, `enhancement`, `bug`, `documentation` or `internal`. After a merge to main, a "Prepare Release" pull request shows the next version and its changelog; merging it tags the release and builds the APK for it. See [RELEASE.md](RELEASE.md). Signing works as in pearbell, with the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets. Without them, each build gets a throwaway key.
+## Releases and auto-updates
+
+Releases are built on your own computer and hosted on [ilyaradchenko.com/apps/pearpin](https://ilyaradchenko.com/apps/pearpin), the same way as Workman's Bible, so no GitHub Actions minutes are used.
+
+1. Bump the version: `npm run android:release` (`patch` by default; or `minor`, `major`, or an exact `1.2.3`, `1.3.0-beta.1`). It edits `package.json`; the Android `versionCode` is derived from it as `major*1_000_000 + minor*1_000 + patch`.
+2. Build and publish: `npm run release:publish` (add `--notes "What changed"` for release notes, or `--draft` to publish later from Dashboard → Apps).
+
+[`scripts/publish-release.sh`](scripts/publish-release.sh) builds the signed APK, uploads it to the site as `pearpin-<version>-android.apk`, and publishes the release. It needs the site's `APP_RELEASES_TOKEN`, from the environment or saved once in the macOS keychain:
+
+```sh
+security add-generic-password -a "$USER" -s pearpin-releases -w   # prompts for the token
+```
+
+On the site, add the app under Dashboard → Apps with the slug `pearpin`. Its page offers the latest APK for download, which is also how people install it the first time.
+
+**Signing.** Phones only install an update signed with the same key as the installed app, so every release must use one long-lived key. Never lose or replace it. Make it once and point `android/keystore.properties` at it (both stay out of git):
+
+```sh
+keytool -genkeypair -keystore android/pearpin-release.jks -alias pearpin -keyalg RSA -keysize 4096 -validity 10000
+```
+
+```properties
+storeFile=pearpin-release.jks
+storePassword=…
+keyAlias=pearpin
+keyPassword=…
+```
+
+Without it, builds fall back to the debug key, and `release:publish` warns that the result won't update release installs.
+
+Installed apps check `/apps/pearpin/releases/latest.json` on launch and when they come back to the front (at most hourly). When a newer published release has a `pearpin-<version>-android.apk`, the app shows an update banner, or installs it on its own if **Install updates automatically** is on. Drafts are never offered, and prereleases (versions with a `-`, like `0.3.0-beta.1`) only reach phones with **Beta releases** on, which read `/apps/pearpin/releases.json` instead. Android asks to confirm the first in-app update; from Android 12 on, later ones install without a prompt.
 
 ## Limits
 

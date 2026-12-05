@@ -16,12 +16,19 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
-// Checks GitHub for a newer release and installs its APK. Updates install in
-// place only when the release is signed with the same key as this app.
-// Same as pearbell's, except it never posts a notification: news of an update
-// shows as a banner in the app.
+// Updates the app the way Workman's Bible does: on launch and whenever the app
+// comes back to the front (at most once an hour) it asks ilyaradchenko.com for
+// the latest published release, and when that is newer it downloads the APK
+// and installs it over this one. scripts/publish-release.sh puts releases
+// there, so GitHub is not involved. Updates install in place only when signed
+// with the same key as this app. It never posts a notification: news of an
+// update shows as a banner in the app.
 object Updater {
-  private const val LATEST = "https://api.github.com/repos/knownasilya/pearpin/releases/latest"
+  private const val SITE = "https://ilyaradchenko.com/apps/pearpin"
+  // The newest published release that isn't a prerelease. Drafts never show.
+  private const val LATEST = "$SITE/releases/latest.json"
+  // With Beta releases on: every published release, prereleases included.
+  private const val RECENT = "$SITE/releases.json"
   private const val CHECK_EVERY = 60 * 60 * 1000L
   private const val PREFS = "updater"
   private const val TAG = "pearpin-update"
@@ -48,6 +55,11 @@ object Updater {
 
   fun setAutoInstall(context: Context, on: Boolean) = prefs(context).edit().putBoolean("auto", on).apply()
 
+  // Let published prereleases (0.3.0-beta.1) in too.
+  fun beta(context: Context) = prefs(context).getBoolean("beta", false)
+
+  fun setBeta(context: Context, on: Boolean) = prefs(context).edit().putBoolean("beta", on).apply()
+
   // Rate-limited unless forced. Installs on its own when allowed, else notifies.
   fun check(context: Context, force: Boolean = false) {
     val now = System.currentTimeMillis()
@@ -57,8 +69,8 @@ object Updater {
 
     thread(name = "update-check") {
       try {
-        val release = fetchLatest() ?: return@thread
-        if (!isNewer(release.version, currentVersion(app))) {
+        val release = fetchLatest(beta(app))
+        if (release == null || !isNewer(release.version, currentVersion(app))) {
           if (state.value is State.Available || force) state.value = State.Idle
           if (force) toast(app, "pearpin ${currentVersion(app)} is up to date")
           return@thread
@@ -68,7 +80,7 @@ object Updater {
         if (autoInstall(app) && canInstallSilently(app)) install(app, release)
       } catch (e: Exception) {
         Log.w(TAG, "Update check failed", e)
-        if (force) state.value = State.Failed(null, e.message ?: "Could not reach GitHub")
+        if (force) state.value = State.Failed(null, e.message ?: "Could not check for updates")
       }
     }
   }
@@ -144,20 +156,34 @@ object Updater {
     state.value = State.Idle
   }
 
-  private fun fetchLatest(): Release? {
-    val conn = URL(LATEST).openConnection() as HttpURLConnection
+  // null: nothing published yet (404), or no installable APK.
+  private fun fetchLatest(beta: Boolean): Release? {
+    val conn = URL(if (beta) RECENT else LATEST).openConnection() as HttpURLConnection
     conn.connectTimeout = 15_000
     conn.readTimeout = 15_000
-    conn.setRequestProperty("Accept", "application/vnd.github+json")
-    if (conn.responseCode != 200) return null
+    conn.useCaches = false
+    if (conn.responseCode == 404 && !beta) return null
+    if (conn.responseCode != 200) throw IllegalStateException("The update server answered ${conn.responseCode}")
 
     val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-    val assets = json.optJSONArray("assets") ?: return null
-    for (i in 0 until assets.length()) {
-      val a = assets.getJSONObject(i)
-      if (a.optString("name").endsWith(".apk")) {
-        return Release(json.getString("tag_name").removePrefix("v"), a.getString("browser_download_url"), a.optLong("size"))
-      }
+    if (!beta) return pickRelease(json)
+    val list = json.optJSONArray("releases") ?: return null
+    var best: Release? = null
+    for (i in 0 until list.length()) {
+      val r = pickRelease(list.optJSONObject(i) ?: continue) ?: continue
+      if (best == null || isNewer(r.version, best.version)) best = r
+    }
+    return best
+  }
+
+  // A release with an installable pearpin-<version>-android.apk.
+  private fun pickRelease(json: JSONObject): Release? {
+    val version = json.optString("version").removePrefix("v").ifBlank { return null }
+    val files = json.optJSONArray("files") ?: return null
+    for (i in 0 until files.length()) {
+      val f = files.optJSONObject(i) ?: continue
+      val url = f.optString("url")
+      if (f.optString("name").endsWith("-android.apk") && url.isNotBlank()) return Release(version, url, f.optLong("size"))
     }
     return null
   }
@@ -169,17 +195,39 @@ object Updater {
     return source.installingPackageName == context.packageName
   }
 
-  // "0.2.0" > "0.1.0", and a release beats a dev build of the same number.
-  fun isNewer(candidate: String, current: String): Boolean {
-    fun parts(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
-    val a = parts(candidate)
-    val b = parts(current)
-    for (i in 0 until maxOf(a.size, b.size)) {
-      val x = a.getOrElse(i) { 0 }
-      val y = b.getOrElse(i) { 0 }
-      if (x != y) return x > y
+  // Semver order: "0.2.0" > "0.1.9", a release beats a prerelease of the same
+  // number ("0.2.0" > "0.2.0-beta.1"), and "0.2.0-beta.2" > "0.2.0-beta.1".
+  fun isNewer(candidate: String, current: String) = compare(candidate, current) > 0
+
+  fun compare(a: String, b: String): Int {
+    val (aMain, aPre) = split(a)
+    val (bMain, bPre) = split(b)
+    for (i in 0 until maxOf(aMain.size, bMain.size)) {
+      val x = aMain.getOrElse(i) { 0 }
+      val y = bMain.getOrElse(i) { 0 }
+      if (x != y) return x.compareTo(y)
     }
-    return '-' in current && '-' !in candidate
+    if (aPre.isEmpty() && bPre.isEmpty()) return 0
+    if (aPre.isEmpty()) return 1
+    if (bPre.isEmpty()) return -1
+    for (i in 0 until maxOf(aPre.size, bPre.size)) {
+      val x = aPre.getOrNull(i) ?: return -1
+      val y = bPre.getOrNull(i) ?: return 1
+      if (x == y) continue
+      val xn = x.toIntOrNull()
+      val yn = y.toIntOrNull()
+      if (xn != null && yn != null) return xn.compareTo(yn)
+      if ((xn == null) != (yn == null)) return if (xn != null) -1 else 1 // numbers sort before words
+      return x.compareTo(y)
+    }
+    return 0
+  }
+
+  private fun split(v: String): Pair<List<Int>, List<String>> {
+    val dash = v.indexOf('-')
+    val main = (if (dash < 0) v else v.substring(0, dash)).split('.').map { it.toIntOrNull() ?: 0 }
+    val pre = if (dash < 0) emptyList() else v.substring(dash + 1).substringBefore('+').split('.')
+    return main to pre
   }
 
   private fun toast(context: Context, text: String) {
