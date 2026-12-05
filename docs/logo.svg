@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#2E3D0A"/>
+  <!-- The app's pin (ic_pin.xml), 24-unit viewBox scaled to the launcher's 40% safe zone. -->
+  <g transform="translate(256 256) scale(11) translate(-12 -12)">
+    <path fill="#FFFFFF" d="M12,2C8.13,2 5,5.13 5,9c0,5.25 7,13 7,13s7,-7.75 7,-13c0,-3.87 -3.13,-7 -7,-7zM12,11.5c-1.38,0 -2.5,-1.12 -2.5,-2.5s1.12,-2.5 2.5,-2.5 2.5,1.12 2.5,2.5 -1.12,2.5 -2.5,2.5z"/>
+  </g>
+</svg>
